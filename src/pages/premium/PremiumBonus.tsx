@@ -21,7 +21,7 @@ import {
   ExternalLink,
   History
 } from 'lucide-react';
-import { usePremium, PREMIUM_GOALS, PREMIUM_BONUS_RANGE, TELEFONIA_BONUS, OPERADORAS_ELEGIVEIS } from '@/hooks/usePremium';
+import { usePremium, PREMIUM_GOALS, PREMIUM_BASE_BONUS, TELEFONIA_BONUS, OPERADORAS_ELEGIVEIS } from '@/hooks/usePremium';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
@@ -72,9 +72,9 @@ export default function PremiumBonus() {
   const telefoniaEligible = checkTelefoniaEligibility();
   const isOperadoraElegivel = operadora ? OPERADORAS_ELEGIVEIS.includes(operadora) : false;
   
-  const baseBonus = bonusEligible 
-    ? Math.floor(Math.random() * (PREMIUM_BONUS_RANGE.max - PREMIUM_BONUS_RANGE.min + 1)) + PREMIUM_BONUS_RANGE.min
-    : 0;
+  // Valor fixo (igual ao pago de verdade pelo job mensal reset-premium-goals),
+  // em vez do antigo Math.random() que mudava a cada render.
+  const baseBonus = bonusEligible ? PREMIUM_BASE_BONUS : 0;
   const telefoniaBonus = telefoniaEligible ? TELEFONIA_BONUS : 0;
   const totalBonus = baseBonus + telefoniaBonus;
 
