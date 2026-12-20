@@ -58,6 +58,10 @@ export const PREMIUM_BONUS_RANGE = {
   max: 700,
 };
 
+// Valor fixo do bônus base, igual ao que a edge function reset-premium-goals
+// efetivamente grava em premium_history ao final do mês.
+export const PREMIUM_BASE_BONUS = 650;
+
 export const TELEFONIA_BONUS = 50;
 
 export const OPERADORAS_ELEGIVEIS = ['TIM', 'Claro', 'Vivo'];
@@ -288,13 +292,16 @@ export function usePremium() {
     return isOperadoraElegivel && metaHorasApp;
   };
 
+  // Antes, este valor era sorteado com Math.random() a cada chamada (entre
+  // R$600 e R$700) — ou seja, o motorista via um valor diferente a cada
+  // re-render, sem relação alguma com o bônus real que o job mensal
+  // (reset-premium-goals) grava em premium_history (sempre R$650 fixo).
+  // Agora usamos o mesmo valor fixo do backend, para a prévia bater com o
+  // que de fato será pago no fechamento do mês.
   const calculateTotalBonus = (): number => {
-    const baseBonus = checkBonusEligibility() 
-      ? Math.floor(Math.random() * (PREMIUM_BONUS_RANGE.max - PREMIUM_BONUS_RANGE.min + 1)) + PREMIUM_BONUS_RANGE.min
-      : 0;
-    
+    const baseBonus = checkBonusEligibility() ? PREMIUM_BASE_BONUS : 0;
     const telefoniaBonus = checkTelefoniaEligibility() ? TELEFONIA_BONUS : 0;
-    
+
     return baseBonus + telefoniaBonus;
   };
 

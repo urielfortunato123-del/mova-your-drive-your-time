@@ -57,6 +57,27 @@ export function DriverProvider({ children }: { children: ReactNode }) {
   const [onlineStartTime, setOnlineStartTime] = useState<Date | null>(null);
   const [todayOnlineSeconds, setTodayOnlineSeconds] = useState(0);
 
+  // Helper to call the Supabase Edge Functions that power o sistema de
+  // corridas sob demanda (driver_profiles_v2 / ride_offers), autenticando
+  // com o token da sessão atual.
+  const callDriverFunction = useCallback(async (functionName: string, body: Record<string, unknown>) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+
+      await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${functionName}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    } catch (error) {
+      console.error(`Error calling ${functionName}:`, error);
+    }
+  }, []);
+
   // Fetch rides from database
   const fetchRides = useCallback(async () => {
     if (!driver?.id) {
@@ -163,15 +184,14 @@ export function DriverProvider({ children }: { children: ReactNode }) {
   }, [driver?.id, fetchRides]);
 
   // Update online timer every second
+  // (bug anterior: a fórmula somava "elapsed" duas vezes, fazendo o
+  // tempo online contar 2x mais rápido que o tempo real — o que também
+  // inflava horas_logadas_mes/horas_app_mes usadas nas metas do Premium)
   useEffect(() => {
     if (!isOnline || !onlineStartTime) return;
-    
+
     const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - onlineStartTime.getTime()) / 1000);
-      setTodayOnlineSeconds(prev => {
-        const baseSeconds = prev - elapsed + 1;
-        return baseSeconds + elapsed + 1;
-      });
+      setTodayOnlineSeconds(prev => prev + 1);
     }, 1000);
 
     return () => clearInterval(interval);
@@ -186,6 +206,40 @@ export function DriverProvider({ children }: { children: ReactNode }) {
       setOnlineStartTime(new Date());
     }
   };
+
+  // Sincroniza o status do motorista (toggle "Disponível/Pausado/Indisponível")
+  // com o backend de corridas sob demanda (tabela driver_profiles_v2).
+  // Antes desta correção, o StatusToggle só alterava estado local do React:
+  // o motor de matching (api-driver-offers / ride_offers) nunca ficava
+  // sabendo que o motorista estava online, então nenhuma oferta de corrida
+  // era enviada, mesmo com a UI (RideOffersPanel) pronta para recebê-las.
+  useEffect(() => {
+    if (!driver?.id) return;
+    callDriverFunction('api-driver-online', { is_online: status === 'available' });
+  }, [status, driver?.id, callDriverFunction]);
+
+  // Enquanto disponível, envia a localização atual periodicamente para o
+  // backend (driver_profiles_v2.last_lat/last_lng), necessária para o
+  // motor de matching encontrar motoristas próximos de uma corrida.
+  useEffect(() => {
+    if (status !== 'available' || !driver?.id) return;
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
+
+    const sendPosition = (pos: GeolocationPosition) => {
+      callDriverFunction('api-driver-location', {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+      });
+    };
+
+    navigator.geolocation.getCurrentPosition(sendPosition, () => {}, { enableHighAccuracy: true });
+    const watchId = navigator.geolocation.watchPosition(sendPosition, () => {}, {
+      enableHighAccuracy: true,
+      maximumAge: 15000,
+    });
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [status, driver?.id, callDriverFunction]);
 
   const today = new Date();
   const todayStart = startOfDay(today);
